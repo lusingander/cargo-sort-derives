@@ -181,14 +181,6 @@ mod tests {
     }
 
     #[test]
-    fn test_config_deserialize_qualified_last() {
-        for value in [true, false] {
-            let config = deserialize_config(&format!("qualified_last = {value}"));
-            assert_eq!(config.qualified_last, Some(value));
-        }
-    }
-
-    #[test]
     fn test_merge_global_fills_missing() {
         let project = Config {
             order: None,

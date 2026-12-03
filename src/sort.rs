@@ -435,11 +435,11 @@ mod tests {
     #[test]
     fn test_sort_derive_traits_with_middle_ellipsis_order() {
         let derives = vec![
-            dt("D", "D"),
-            dt("B", "B"),
+            dt("x::D", "D"),
+            dt("x::B", "B"),
             dt("A", "A"),
             dt("E", "E"),
-            dt("F", "F"),
+            dt("x::F", "F"),
             dt("C", "C"),
             dt("G", "G"),
         ];
@@ -453,14 +453,14 @@ mod tests {
         let actual = sort_derive_traits(&derives, &order_map, false, false);
         let expected = vec![
             // head
-            dt("B", "B"),
+            dt("x::B", "B"),
             dt("G", "G"),
             // ellipsis
             dt("C", "C"),
             dt("E", "E"),
-            dt("F", "F"),
+            dt("x::F", "F"),
             // tail
-            dt("D", "D"),
+            dt("x::D", "D"),
             dt("A", "A"),
         ];
         assert_eq!(actual, expected);
@@ -497,11 +497,11 @@ mod tests {
     #[test]
     fn test_sort_derive_traits_with_middle_ellipsis_order_and_preserve() {
         let derives = vec![
-            dt("D", "D"),
-            dt("B", "B"),
+            dt("x::D", "D"),
+            dt("x::B", "B"),
             dt("A", "A"),
             dt("E", "E"),
-            dt("F", "F"),
+            dt("x::F", "F"),
             dt("C", "C"),
             dt("G", "G"),
         ];
@@ -515,17 +515,26 @@ mod tests {
         let actual = sort_derive_traits(&derives, &order_map, true, false);
         let expected = vec![
             // head
-            dt("B", "B"),
+            dt("x::B", "B"),
             dt("G", "G"),
             // ellipsis
             dt("E", "E"),
-            dt("F", "F"),
+            dt("x::F", "F"),
             dt("C", "C"),
             // tail
-            dt("D", "D"),
+            dt("x::D", "D"),
             dt("A", "A"),
         ];
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn test_sort_stdin_preserves_original_order_without_custom_order() {
+        let input = "#[derive(z::Z, B, a::A, C)]\n";
+
+        let (_, new_lines) = sort_stdin(input, &build_order_map(None), true, false).unwrap();
+
+        assert_eq!(new_lines.concat(), input);
     }
 
     #[test]
