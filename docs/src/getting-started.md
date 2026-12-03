@@ -35,3 +35,5 @@ cargo sort-derives --check
 ```
 
 If changes are needed, the command prints a diff and exits with status `1`.
+
+See [Usage](usage.md) for custom ordering, file selection, and stdin.
