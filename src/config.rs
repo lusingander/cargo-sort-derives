@@ -10,6 +10,7 @@ const CONFIG_FILE_NAMES: &[&str] = &[".sort-derives.toml", "sort-derives.toml"];
 pub struct Config {
     pub order: Option<Vec<String>>,
     pub preserve: Option<bool>,
+    pub qualified_last: Option<bool>,
     pub exclude: Option<Vec<String>>,
 }
 
@@ -18,6 +19,7 @@ impl From<InternalConfig> for Config {
         Config {
             order: internal_config.order.map(Into::into),
             preserve: internal_config.preserve,
+            qualified_last: internal_config.qualified_last,
             exclude: internal_config.exclude,
         }
     }
@@ -27,6 +29,7 @@ impl From<InternalConfig> for Config {
 struct InternalConfig {
     order: Option<OrderType>,
     preserve: Option<bool>,
+    qualified_last: Option<bool>,
     exclude: Option<Vec<String>>,
 }
 
@@ -94,6 +97,9 @@ impl Config {
         }
         if self.preserve.is_none() {
             self.preserve = global.preserve;
+        }
+        if self.qualified_last.is_none() {
+            self.qualified_last = global.qualified_last;
         }
         if self.exclude.is_none() {
             self.exclude = global.exclude;
@@ -179,17 +185,20 @@ mod tests {
         let project = Config {
             order: None,
             preserve: Some(true),
+            qualified_last: None,
             exclude: None,
         };
         let global = Config {
             order: Some(vec!["A".into(), "B".into()]),
             preserve: None,
+            qualified_last: Some(true),
             exclude: Some(vec!["C".into()]),
         };
         let merged = project.merge(global);
 
         assert_eq!(merged.order, Some(vec!["A".to_string(), "B".to_string()]));
         assert_eq!(merged.preserve, Some(true));
+        assert_eq!(merged.qualified_last, Some(true));
         assert_eq!(merged.exclude, Some(vec!["C".to_string()]));
     }
 
@@ -198,17 +207,20 @@ mod tests {
         let project = Config {
             order: Some(vec!["X".into(), "Y".into()]),
             preserve: None,
+            qualified_last: Some(false),
             exclude: None,
         };
         let global = Config {
             order: Some(vec!["A".into(), "B".into()]),
             preserve: Some(false),
+            qualified_last: Some(true),
             exclude: Some(vec!["C".into()]),
         };
         let merged = project.merge(global);
 
         assert_eq!(merged.order, Some(vec!["X".to_string(), "Y".to_string()]));
         assert_eq!(merged.preserve, Some(false));
+        assert_eq!(merged.qualified_last, Some(false));
         assert_eq!(merged.exclude, Some(vec!["C".to_string()]));
     }
 
@@ -245,6 +257,7 @@ mod tests {
         Config {
             order: Some(order.iter().map(|s| s.to_string()).collect()),
             preserve: Some(preserve),
+            qualified_last: None,
             exclude: Some(exclude.iter().map(|s| s.to_string()).collect()),
         }
     }

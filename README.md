@@ -26,7 +26,8 @@ Options:
                         If not specified, all .rs files in the current directory will be sorted
       --order <VALUE>   Define the custom order of derive attributes, separated by commas (e.g. "Debug, Clone, Copy")
                         Any derives not listed will appear at the end in alphabetical order by default
-      --preserve        Preserve the original order for unspecified derive attributes (only applies when --order is used)
+      --preserve        Preserve the original order for unspecified derive attributes
+      --qualified-last  Sort path-qualified derives after unqualified ones, applying --order within each group
       --check           Check if the derive attributes are sorted
       --stdin           Read Rust source from stdin and write formatted source to stdout
       --color <TYPE>    Use colored output [default: auto] [possible values: auto, always, never]
@@ -124,6 +125,30 @@ struct Example;
 
 Ellipsis (`...`) cannot be specified multiple times.
 
+### Path-qualified derives
+
+```
+$ cargo sort-derives --qualified-last
+```
+
+This places unqualified derives first and path-qualified derives last:
+
+```rs
+// Before:
+#[derive(Clone, Copy, Debug, derive_more::Deref, Eq, PartialEq)]
+struct Example;
+
+// After:
+#[derive(Clone, Copy, Debug, Eq, PartialEq, derive_more::Deref)]
+struct Example;
+```
+
+Within each group, derives are sorted by their final path segment, then by the full path.
+`--order` (including `...`) and `--preserve` apply independently within each group.
+`--order` matches the final path segment, such as `Serialize`, rather than the full path.
+
+You can also enable this with `qualified_last` in the [config file](#config). It defaults to `false`.
+
 ### Check without updates
 
 <img src="./img/check.gif" width=600>
@@ -203,10 +228,15 @@ order = [
 # Alternatively, it can be set as a comma separated string, similar to the `--order`.
 # order = "Eq, Clone, Default"
 
-# Preserve the original order for unspecified derive attributes (only applies when custom order is used)
+# Preserve the original order for unspecified derive attributes.
 # The command line option `--preserve` will override this setting if specified.
 # type: boolean
 preserve = true
+
+# Sort path-qualified derives after unqualified ones.
+# The command line option `--qualified-last` will override this setting if specified.
+# type: boolean
+qualified_last = true
 
 # Specify file path patterns to exclude from processing using the .gitignore format.
 # https://git-scm.com/docs/gitignore/en#_pattern_format

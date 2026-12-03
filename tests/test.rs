@@ -47,6 +47,146 @@ fn test_order_preserve() -> Result<()> {
 }
 
 #[test]
+fn test_qualified_last_file_and_check() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source_path = dir.path().join("lib.rs");
+    let input = r#"#[derive(derive_more::Deref, Eq, Clone)]
+struct Example;
+
+#[cfg_attr(all(feature = "serde", not(test)), derive(serde::Serialize, Ord, serde::Deserialize, Debug))]
+struct Conditional;
+
+// sort-derives-disable-next-line
+#[derive(derive_more::Deref, Eq, Clone)]
+struct Unchanged;
+"#;
+    let expected = r#"#[derive(Clone, Eq, derive_more::Deref)]
+struct Example;
+
+#[cfg_attr(all(feature = "serde", not(test)), derive(Debug, Ord, serde::Deserialize, serde::Serialize))]
+struct Conditional;
+
+// sort-derives-disable-next-line
+#[derive(derive_more::Deref, Eq, Clone)]
+struct Unchanged;
+"#;
+    std::fs::write(&source_path, input)?;
+
+    let assert = cargo_bin_cmd!()
+        .arg(BASE_COMMAND_NAME)
+        .args([
+            "--qualified-last",
+            "--check",
+            "--color",
+            "never",
+            "--no-user-config",
+        ])
+        .current_dir(dir.path())
+        .assert()
+        .failure()
+        .code(1);
+
+    let stdout = String::from_utf8(assert.get_output().stdout.clone())?;
+    assert!(stdout.contains("- #[derive(derive_more::Deref, Eq, Clone)]"));
+    assert!(stdout.contains("+ #[derive(Clone, Eq, derive_more::Deref)]"));
+    assert_eq!(std::fs::read_to_string(&source_path)?, input);
+
+    execute(&["--qualified-last"], dir.path())?;
+    assert_eq!(std::fs::read_to_string(&source_path)?, expected);
+
+    execute(
+        &["--qualified-last", "--check", "--path", "lib.rs"],
+        dir.path(),
+    )?;
+    assert_eq!(std::fs::read_to_string(source_path)?, expected);
+    Ok(())
+}
+
+#[test]
+fn test_qualified_last_stdin_with_order_and_preserve() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let input = "#[derive(serde::Deserialize, Eq, serde::Serialize, Debug, Clone)]\n";
+    let expected = "#[derive(Eq, Debug, Clone, serde::Serialize, serde::Deserialize)]\n";
+
+    let assert = cargo_bin_cmd!()
+        .arg(BASE_COMMAND_NAME)
+        .args([
+            "--stdin",
+            "--qualified-last",
+            "--order",
+            "Serialize",
+            "--preserve",
+            "--no-user-config",
+        ])
+        .current_dir(dir.path())
+        .write_stdin(input)
+        .assert()
+        .success();
+
+    assert_eq!(
+        String::from_utf8(assert.get_output().stdout.clone())?,
+        expected
+    );
+    Ok(())
+}
+
+#[test]
+fn test_qualified_last_config_precedence() -> Result<()> {
+    let input = "#[derive(derive_more::Deref, Eq, Clone)]\n";
+    let grouped = "#[derive(Clone, Eq, derive_more::Deref)]\n";
+    let default = "#[derive(Clone, derive_more::Deref, Eq)]\n";
+    let cases: &[(&str, &str, &[&str], &str)] = &[
+        ("qualified_last = true", "", &[], grouped),
+        (
+            "qualified_last = true",
+            "qualified_last = false",
+            &[],
+            default,
+        ),
+        (
+            "qualified_last = false",
+            "qualified_last = true",
+            &["--config", ".sort-derives.toml"],
+            grouped,
+        ),
+        (
+            "qualified_last = true",
+            "qualified_last = false",
+            &["--qualified-last"],
+            grouped,
+        ),
+        ("qualified_last = true", "", &["--no-user-config"], default),
+    ];
+
+    for (global_config, project_config, args, expected) in cases {
+        let dir = tempfile::tempdir()?;
+        let config_home = tempfile::tempdir()?;
+        std::fs::write(
+            config_home.path().join("cargo-sort-derives.toml"),
+            global_config,
+        )?;
+        std::fs::write(dir.path().join(".sort-derives.toml"), project_config)?;
+
+        let assert = cargo_bin_cmd!()
+            .arg(BASE_COMMAND_NAME)
+            .arg("--stdin")
+            .args(*args)
+            .current_dir(dir.path())
+            .env("XDG_CONFIG_HOME", config_home.path())
+            .write_stdin(input)
+            .assert()
+            .success();
+
+        assert_eq!(
+            String::from_utf8(assert.get_output().stdout.clone())?,
+            *expected,
+            "global: {global_config:?}, project: {project_config:?}, args: {args:?}",
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn test_exclude() -> Result<()> {
     let dir = setup_input()?;
     let config_path = config_file_path("exclude.toml")?;

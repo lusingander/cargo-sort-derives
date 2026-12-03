@@ -39,9 +39,13 @@ struct SortDerivesArgs {
     #[clap(long, value_name = "VALUE", verbatim_doc_comment)]
     order: Option<String>,
 
-    /// Preserve the original order for unspecified derive attributes (only applies when --order is used)
+    /// Preserve the original order for unspecified derive attributes
     #[clap(long)]
     preserve: bool,
+
+    /// Sort path-qualified derives after unqualified ones, applying --order within each group
+    #[clap(long)]
+    qualified_last: bool,
 
     /// Check if the derive attributes are sorted
     #[clap(long)]
@@ -102,6 +106,10 @@ fn read_preserve(config: &Config, args: &SortDerivesArgs) -> bool {
     args.preserve || config.preserve.unwrap_or(false)
 }
 
+fn read_qualified_last(config: &Config, args: &SortDerivesArgs) -> bool {
+    args.qualified_last || config.qualified_last.unwrap_or(false)
+}
+
 fn read_exclude(config: &Config) -> Vec<String> {
     config.exclude.clone().unwrap_or_default()
 }
@@ -112,6 +120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let custom_order = read_custom_order(&config, &args)?;
     let preserve = read_preserve(&config, &args);
+    let qualified_last = read_qualified_last(&config, &args);
     let exclude = read_exclude(&config);
     let path = args.path;
     let check = args.check;
@@ -124,7 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut input = String::new();
         std::io::stdin().read_to_string(&mut input)?;
         // stdin input is already the whole target, so file discovery via grep is not needed.
-        let (old_lines, new_lines) = sort_stdin(&input, &order_map, preserve)?;
+        let (old_lines, new_lines) = sort_stdin(&input, &order_map, preserve, qualified_last)?;
 
         if check {
             if !process(
@@ -147,7 +156,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Pass 1: read-only — collect all (file_path, old_lines, new_lines) tuples
     let mut results: Vec<(PathBuf, Vec<String>, Vec<String>)> = Vec::new();
     for (file_path, line_numbers) in grep(path, exclude)? {
-        let (old_lines, new_lines) = sort(&file_path, line_numbers, &order_map, preserve)?;
+        let (old_lines, new_lines) = sort(
+            &file_path,
+            line_numbers,
+            &order_map,
+            preserve,
+            qualified_last,
+        )?;
         results.push((file_path, old_lines, new_lines));
     }
 
