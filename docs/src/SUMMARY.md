@@ -3,3 +3,4 @@
 - [Introduction](introduction.md)
 - [Getting Started](getting-started.md)
 - [Usage](usage.md)
+- [Configuration](configuration.md)

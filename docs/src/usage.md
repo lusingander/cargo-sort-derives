@@ -22,6 +22,8 @@ For an input of `#[derive(Debug, Clone, Copy, Default)]`:
 
 With `...`, listed derives before it go first, those after it go last, and unlisted derives go between them. Use at most one `...`. Combine it with `--preserve` to keep the original order of the unlisted derives.
 
+These settings can also be saved in a [configuration file](configuration.md).
+
 ## Path-qualified Derives
 
 Derives are sorted by their final path segment, then by their full path. For example, `serde::Serialize` is ordered by `Serialize`. Custom order entries also use the final segment.
@@ -71,6 +73,8 @@ This prints a diff without updating files. The exit status is `0` when no change
 ## Select Files
 
 By default, the command searches the current directory and its subdirectories for `.rs` files. Files matched by `.gitignore` or `.ignore` are skipped.
+
+Use [`exclude`](configuration.md#exclude-files) in the configuration file to skip additional files.
 
 Use `--path` to process one file:
 
