@@ -26,19 +26,27 @@ pub fn sort(
     line_numbers: HashSet<usize>,
     order_map: &HashMap<String, usize>,
     preserve: bool,
+    qualified_last: bool,
 ) -> Result<(Vec<String>, Vec<String>), std::io::Error> {
     let file = std::fs::File::open(file_path)?;
     let reader = std::io::BufReader::new(file);
-    sort_reader(reader, Some(&line_numbers), order_map, preserve)
+    sort_reader(
+        reader,
+        Some(&line_numbers),
+        order_map,
+        preserve,
+        qualified_last,
+    )
 }
 
 pub fn sort_stdin(
     input: &str,
     order_map: &HashMap<String, usize>,
     preserve: bool,
+    qualified_last: bool,
 ) -> Result<(Vec<String>, Vec<String>), std::io::Error> {
     let reader = std::io::Cursor::new(input);
-    sort_reader(reader, None, order_map, preserve)
+    sort_reader(reader, None, order_map, preserve, qualified_last)
 }
 
 fn sort_reader<R: BufRead>(
@@ -46,6 +54,7 @@ fn sort_reader<R: BufRead>(
     line_numbers: Option<&HashSet<usize>>,
     order_map: &HashMap<String, usize>,
     preserve: bool,
+    qualified_last: bool,
 ) -> Result<(Vec<String>, Vec<String>), std::io::Error> {
     let capacity = line_numbers.map_or(0, HashSet::len);
     let mut old_lines = Vec::with_capacity(capacity);
@@ -61,7 +70,8 @@ fn sort_reader<R: BufRead>(
         let should_sort = line_numbers.is_none_or(|line_numbers| line_numbers.contains(&n));
         let new_line = if !disable_next_line && !disable_range && should_sort {
             if let Some(derives) = parse_derive_traits(&line) {
-                let sorted_derives = sort_derive_traits(&derives, order_map, preserve);
+                let sorted_derives =
+                    sort_derive_traits(&derives, order_map, preserve, qualified_last);
                 replace_line(&line, &sorted_derives)
             } else {
                 line.clone()
@@ -143,9 +153,17 @@ fn sort_derive_traits(
     derives: &[DeriveTrait],
     order_map: &HashMap<String, usize>,
     preserve: bool,
+    qualified_last: bool,
 ) -> Vec<DeriveTrait> {
     let mut sorted_derives = derives.to_vec();
     sorted_derives.sort_by(|a, b| {
+        if qualified_last {
+            let qualification = a.s.contains("::").cmp(&b.s.contains("::"));
+            if !qualification.is_eq() {
+                return qualification;
+            }
+        }
+
         let priority_a = order_map.get(&a.base_name).copied().unwrap_or(IGNORE);
         let priority_b = order_map.get(&b.base_name).copied().unwrap_or(IGNORE);
 
@@ -266,7 +284,7 @@ mod tests {
         ];
         let order = None;
         let order_map = build_order_map(order.as_ref());
-        let actual = sort_derive_traits(&derives, &order_map, false);
+        let actual = sort_derive_traits(&derives, &order_map, false, false);
         let expected = vec![
             dt("foo::bar::Bar", "Bar"),
             dt("std::clone::Clone", "Clone"),
@@ -317,7 +335,7 @@ mod tests {
             .collect(),
         );
         let order_map = build_order_map(order.as_ref());
-        let actual = sort_derive_traits(&derives, &order_map, false);
+        let actual = sort_derive_traits(&derives, &order_map, false, false);
         let expected = vec![
             dt("Debug", "Debug"),
             dt("std::clone::Clone", "Clone"),
@@ -368,7 +386,7 @@ mod tests {
             .collect(),
         );
         let order_map = build_order_map(order.as_ref());
-        let actual = sort_derive_traits(&derives, &order_map, true);
+        let actual = sort_derive_traits(&derives, &order_map, true, false);
         let expected = vec![
             dt("Debug", "Debug"),
             dt("std::clone::Clone", "Clone"),
@@ -399,7 +417,7 @@ mod tests {
         ];
         let order = Some(vec!["...", "D", "A"].into_iter().map(Into::into).collect());
         let order_map = build_order_map(order.as_ref());
-        let actual = sort_derive_traits(&derives, &order_map, false);
+        let actual = sort_derive_traits(&derives, &order_map, false, false);
         let expected = vec![
             // ellipsis
             dt("B", "B"),
@@ -432,7 +450,7 @@ mod tests {
                 .collect(),
         );
         let order_map = build_order_map(order.as_ref());
-        let actual = sort_derive_traits(&derives, &order_map, false);
+        let actual = sort_derive_traits(&derives, &order_map, false, false);
         let expected = vec![
             // head
             dt("B", "B"),
@@ -461,7 +479,7 @@ mod tests {
         ];
         let order = Some(vec!["B", "G", "..."].into_iter().map(Into::into).collect());
         let order_map = build_order_map(order.as_ref());
-        let actual = sort_derive_traits(&derives, &order_map, false);
+        let actual = sort_derive_traits(&derives, &order_map, false, false);
         let expected = vec![
             // head
             dt("B", "B"),
@@ -494,7 +512,7 @@ mod tests {
                 .collect(),
         );
         let order_map = build_order_map(order.as_ref());
-        let actual = sort_derive_traits(&derives, &order_map, true);
+        let actual = sort_derive_traits(&derives, &order_map, true, false);
         let expected = vec![
             // head
             dt("B", "B"),
@@ -511,12 +529,22 @@ mod tests {
     }
 
     #[test]
+    fn test_sort_stdin_qualified_last() {
+        let input = "#[derive(Clone, Copy, Debug, derive_more::Deref, Eq, PartialEq)]\n";
+        let expected = "#[derive(Clone, Copy, Debug, Eq, PartialEq, derive_more::Deref)]\n";
+
+        let (_, new_lines) = sort_stdin(input, &build_order_map(None), false, true).unwrap();
+
+        assert_eq!(new_lines.concat(), expected);
+    }
+
+    #[test]
     fn test_sort_stdin_preserves_dollar_crate_in_derive() {
         let input = "#[derive($crate::__reexports::serde::Deserialize, Debug, $crate::__reexports::candid::CandidType)]\n";
         let expected = "#[derive($crate::__reexports::candid::CandidType, Debug, $crate::__reexports::serde::Deserialize)]\n";
 
         for source in [input, expected] {
-            let (_, new_lines) = sort_stdin(source, &build_order_map(None), false).unwrap();
+            let (_, new_lines) = sort_stdin(source, &build_order_map(None), false, false).unwrap();
             assert_eq!(new_lines.concat(), expected);
         }
     }
@@ -527,13 +555,14 @@ mod tests {
         let expected = "#[cfg_attr(feature = \"wire\", derive(Debug, $crate::__reexports::serde::Deserialize, $crate::__reexports::serde::Serialize))]\n";
 
         for source in [input, expected] {
-            let (_, new_lines) = sort_stdin(source, &build_order_map(None), false).unwrap();
+            let (_, new_lines) = sort_stdin(source, &build_order_map(None), false, false).unwrap();
             assert_eq!(new_lines.concat(), expected);
         }
 
         let single_derive =
             "#[cfg_attr(feature = \"wire\", derive($crate::__reexports::serde::Serialize))]\n";
-        let (_, new_lines) = sort_stdin(single_derive, &build_order_map(None), false).unwrap();
+        let (_, new_lines) =
+            sort_stdin(single_derive, &build_order_map(None), false, false).unwrap();
         assert_eq!(new_lines.concat(), single_derive);
     }
 
