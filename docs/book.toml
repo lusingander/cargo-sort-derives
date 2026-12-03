@@ -1,0 +1,16 @@
+[book]
+authors = ["Kyosuke Fujimoto"]
+language = "en"
+src = "src"
+title = "cargo-sort-derives"
+description = "cargo-sort-derives Documentation"
+
+[build]
+create-missing = false
+
+[output.html]
+git-repository-url = "https://github.com/lusingander/cargo-sort-derives"
+site-url = "/cargo-sort-derives/"
+default-theme = "rust"
+sidebar-header-nav = false
+smart-punctuation = false
