@@ -36,4 +36,4 @@ cargo sort-derives --check
 
 If changes are needed, the command prints a diff and exits with status `1`.
 
-See [Usage](usage.md) for custom ordering, file selection, and stdin.
+See [Usage](usage.md) for custom ordering, file selection, and stdin, or [Examples](examples.md) for project configurations. Run `cargo sort-derives --help` or see [Command Line Options](command-line-options.md) for all options.
