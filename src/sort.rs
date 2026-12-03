@@ -539,6 +539,66 @@ mod tests {
     }
 
     #[test]
+    fn test_qualified_last_sorts_each_group_by_name() {
+        assert_qualified_last(
+            "z::Alpha, Debug, b::Eq, Clone, a::Eq, Eq",
+            "Clone, Debug, Eq, z::Alpha, a::Eq, b::Eq",
+            None,
+            false,
+        );
+    }
+
+    #[test]
+    fn test_qualified_last_takes_precedence_over_order() {
+        assert_qualified_last(
+            "serde::Deserialize, Hash, Deserialize, Clone, serde::Serialize, Serialize",
+            "Serialize, Deserialize, Clone, Hash, serde::Serialize, serde::Deserialize",
+            Some("Serialize, Deserialize"),
+            false,
+        );
+    }
+
+    #[test]
+    fn test_qualified_last_applies_ellipsis_within_each_group() {
+        let input = "x::Z, Z, x::C, C, x::A, A, x::B, B";
+        for (order, expected) in [
+            ("..., Z, A", "B, C, Z, A, x::B, x::C, x::Z, x::A"),
+            ("C, ..., Z, A", "C, B, Z, A, x::C, x::B, x::Z, x::A"),
+            ("C, Z, ...", "C, Z, A, B, x::C, x::Z, x::A, x::B"),
+        ] {
+            assert_qualified_last(input, expected, Some(order), false);
+        }
+    }
+
+    #[test]
+    fn test_qualified_last_preserves_unspecified_order_within_each_group() {
+        let input = "x::Z, Z, x::C, C, x::A, A, x::B, B";
+        for (order, expected) in [
+            (None, "Z, C, A, B, x::Z, x::C, x::A, x::B"),
+            (Some("C"), "C, Z, A, B, x::C, x::Z, x::A, x::B"),
+            (Some("C, ..., A"), "C, Z, B, A, x::C, x::Z, x::B, x::A"),
+        ] {
+            assert_qualified_last(input, expected, order, true);
+        }
+    }
+
+    #[test]
+    fn test_qualified_last_recognizes_path_forms() {
+        for path in [
+            "serde::Serialize",
+            "::serde::Serialize",
+            "serde :: Serialize",
+            "crate::Serialize",
+            "self::Serialize",
+            "super::Serialize",
+            "$crate::Serialize",
+            "foo::bar::Serialize",
+        ] {
+            assert_qualified_last(&format!("{path}, Z"), &format!("Z, {path}"), None, false);
+        }
+    }
+
+    #[test]
     fn test_sort_stdin_preserves_dollar_crate_in_derive() {
         let input = "#[derive($crate::__reexports::serde::Deserialize, Debug, $crate::__reexports::candid::CandidType)]\n";
         let expected = "#[derive($crate::__reexports::candid::CandidType, Debug, $crate::__reexports::serde::Deserialize)]\n";
@@ -589,6 +649,22 @@ mod tests {
         let actual = replace_line(line, &sorted_derives);
         let expected = "#[cfg_attr(all(feature = \"serde\", not(test)), derive(Debug, serde::Deserialize, serde::Serialize))]";
         assert_eq!(actual, expected);
+    }
+
+    fn assert_qualified_last(input: &str, expected: &str, order: Option<&str>, preserve: bool) {
+        let custom_order = order.map(crate::util::parse_order);
+        let order_map = build_order_map(custom_order.as_ref());
+        let input = format!("#[derive({input})]\n");
+        let expected = format!("#[derive({expected})]\n");
+
+        for source in [&input, &expected] {
+            let (_, new_lines) = sort_stdin(source, &order_map, preserve, true).unwrap();
+            assert_eq!(
+                new_lines.concat(),
+                expected,
+                "order: {order:?}, preserve: {preserve}",
+            );
+        }
     }
 
     fn dt(s: &str, base_name: &str) -> DeriveTrait {
