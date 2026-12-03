@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::cargo::cargo_bin_cmd;
 use dircpy::copy_dir;
+use rstest::rstest;
 use tempfile::TempDir;
 
 const BASE_COMMAND_NAME: &str = "sort-derives";
@@ -130,59 +131,67 @@ fn test_qualified_last_stdin_with_order_and_preserve() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn test_qualified_last_config_precedence() -> Result<()> {
+#[rstest]
+#[case::global_config(
+    "qualified_last = true",
+    "",
+    &[],
+    "#[derive(Clone, Eq, derive_more::Deref)]\n",
+)]
+#[case::project_overrides_global(
+    "qualified_last = true",
+    "qualified_last = false",
+    &[],
+    "#[derive(Clone, derive_more::Deref, Eq)]\n",
+)]
+#[case::explicit_config_overrides_global(
+    "qualified_last = false",
+    "qualified_last = true",
+    &["--config", ".sort-derives.toml"],
+    "#[derive(Clone, Eq, derive_more::Deref)]\n",
+)]
+#[case::cli_overrides_project(
+    "qualified_last = true",
+    "qualified_last = false",
+    &["--qualified-last"],
+    "#[derive(Clone, Eq, derive_more::Deref)]\n",
+)]
+#[case::no_user_config_skips_global(
+    "qualified_last = true",
+    "",
+    &["--no-user-config"],
+    "#[derive(Clone, derive_more::Deref, Eq)]\n",
+)]
+fn test_qualified_last_config_precedence(
+    #[case] global_config: &str,
+    #[case] project_config: &str,
+    #[case] args: &[&str],
+    #[case] expected: &str,
+) -> Result<()> {
     let input = "#[derive(derive_more::Deref, Eq, Clone)]\n";
-    let grouped = "#[derive(Clone, Eq, derive_more::Deref)]\n";
-    let default = "#[derive(Clone, derive_more::Deref, Eq)]\n";
-    let cases: &[(&str, &str, &[&str], &str)] = &[
-        ("qualified_last = true", "", &[], grouped),
-        (
-            "qualified_last = true",
-            "qualified_last = false",
-            &[],
-            default,
-        ),
-        (
-            "qualified_last = false",
-            "qualified_last = true",
-            &["--config", ".sort-derives.toml"],
-            grouped,
-        ),
-        (
-            "qualified_last = true",
-            "qualified_last = false",
-            &["--qualified-last"],
-            grouped,
-        ),
-        ("qualified_last = true", "", &["--no-user-config"], default),
-    ];
+    let dir = tempfile::tempdir()?;
+    let config_home = tempfile::tempdir()?;
+    std::fs::write(
+        config_home.path().join("cargo-sort-derives.toml"),
+        global_config,
+    )?;
+    std::fs::write(dir.path().join(".sort-derives.toml"), project_config)?;
 
-    for (global_config, project_config, args, expected) in cases {
-        let dir = tempfile::tempdir()?;
-        let config_home = tempfile::tempdir()?;
-        std::fs::write(
-            config_home.path().join("cargo-sort-derives.toml"),
-            global_config,
-        )?;
-        std::fs::write(dir.path().join(".sort-derives.toml"), project_config)?;
+    let assert = cargo_bin_cmd!()
+        .arg(BASE_COMMAND_NAME)
+        .arg("--stdin")
+        .args(args)
+        .current_dir(dir.path())
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .write_stdin(input)
+        .assert()
+        .success();
 
-        let assert = cargo_bin_cmd!()
-            .arg(BASE_COMMAND_NAME)
-            .arg("--stdin")
-            .args(*args)
-            .current_dir(dir.path())
-            .env("XDG_CONFIG_HOME", config_home.path())
-            .write_stdin(input)
-            .assert()
-            .success();
-
-        assert_eq!(
-            String::from_utf8(assert.get_output().stdout.clone())?,
-            *expected,
-            "global: {global_config:?}, project: {project_config:?}, args: {args:?}",
-        );
-    }
+    assert_eq!(
+        String::from_utf8(assert.get_output().stdout.clone())?,
+        expected,
+        "global: {global_config:?}, project: {project_config:?}, args: {args:?}",
+    );
     Ok(())
 }
 

@@ -204,6 +204,8 @@ fn replace_line(line: &str, sorted_derives: &[DeriveTrait]) -> String {
 // sort-derives-disable-start
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     #[test]
@@ -222,25 +224,25 @@ mod tests {
         assert_eq!(actual, expected);
     }
 
-    #[test]
-    fn test_parse_derive_traits_with_whitespace_in_paths() {
-        for path in [
-            "serde :: Serialize",
-            "serde:: Serialize",
-            "serde ::Serialize",
-            "serde::\tSerialize",
-            "::serde :: Serialize",
-            "foo :: bar :: Serialize",
-        ] {
-            for line in [
-                format!("#[derive(Debug, {path})]"),
-                format!("#[cfg_attr(feature = \"serde\", derive(Debug, {path}))]"),
-            ] {
-                let actual = parse_derive_traits(&line).unwrap();
-                let expected = vec![dt("Debug", "Debug"), dt(path, "Serialize")];
-                assert_eq!(actual, expected, "{line}");
-            }
-        }
+    #[rstest]
+    #[case::spaces_on_both_sides("serde :: Serialize")]
+    #[case::space_after_separator("serde:: Serialize")]
+    #[case::space_before_separator("serde ::Serialize")]
+    #[case::tab_after_separator("serde::\tSerialize")]
+    #[case::absolute_path("::serde :: Serialize")]
+    #[case::nested_path("foo :: bar :: Serialize")]
+    fn test_parse_derive_traits_with_whitespace_in_paths(
+        #[case] path: &str,
+        #[values(false, true)] cfg_attr: bool,
+    ) {
+        let line = if cfg_attr {
+            format!("#[cfg_attr(feature = \"serde\", derive(Debug, {path}))]")
+        } else {
+            format!("#[derive(Debug, {path})]")
+        };
+        let actual = parse_derive_traits(&line).unwrap();
+        let expected = vec![dt("Debug", "Debug"), dt(path, "Serialize")];
+        assert_eq!(actual, expected, "{line}");
     }
 
     #[test]
@@ -547,87 +549,106 @@ mod tests {
         assert_eq!(new_lines.concat(), expected);
     }
 
-    #[test]
-    fn test_qualified_last_sorts_each_group_by_name() {
+    #[rstest]
+    #[case::unsorted(false)]
+    #[case::already_sorted(true)]
+    fn test_qualified_last_sorts_each_group_by_name(#[case] already_sorted: bool) {
         assert_qualified_last(
             "z::Alpha, Debug, b::Eq, Clone, a::Eq, Eq",
             "Clone, Debug, Eq, z::Alpha, a::Eq, b::Eq",
             None,
             false,
+            already_sorted,
         );
     }
 
-    #[test]
-    fn test_qualified_last_takes_precedence_over_order() {
+    #[rstest]
+    #[case::unsorted(false)]
+    #[case::already_sorted(true)]
+    fn test_qualified_last_takes_precedence_over_order(#[case] already_sorted: bool) {
         assert_qualified_last(
             "serde::Deserialize, Hash, Deserialize, Clone, serde::Serialize, Serialize",
             "Serialize, Deserialize, Clone, Hash, serde::Serialize, serde::Deserialize",
             Some("Serialize, Deserialize"),
             false,
+            already_sorted,
         );
     }
 
-    #[test]
-    fn test_qualified_last_applies_ellipsis_within_each_group() {
+    #[rstest]
+    #[case::head("..., Z, A", "B, C, Z, A, x::B, x::C, x::Z, x::A")]
+    #[case::middle("C, ..., Z, A", "C, B, Z, A, x::C, x::B, x::Z, x::A")]
+    #[case::tail("C, Z, ...", "C, Z, A, B, x::C, x::Z, x::A, x::B")]
+    fn test_qualified_last_applies_ellipsis_within_each_group(
+        #[case] order: &str,
+        #[case] expected: &str,
+        #[values(false, true)] already_sorted: bool,
+    ) {
         let input = "x::Z, Z, x::C, C, x::A, A, x::B, B";
-        for (order, expected) in [
-            ("..., Z, A", "B, C, Z, A, x::B, x::C, x::Z, x::A"),
-            ("C, ..., Z, A", "C, B, Z, A, x::C, x::B, x::Z, x::A"),
-            ("C, Z, ...", "C, Z, A, B, x::C, x::Z, x::A, x::B"),
-        ] {
-            assert_qualified_last(input, expected, Some(order), false);
-        }
+        assert_qualified_last(input, expected, Some(order), false, already_sorted);
     }
 
-    #[test]
-    fn test_qualified_last_preserves_unspecified_order_within_each_group() {
+    #[rstest]
+    #[case::no_order(None, "Z, C, A, B, x::Z, x::C, x::A, x::B")]
+    #[case::custom_order(Some("C"), "C, Z, A, B, x::C, x::Z, x::A, x::B")]
+    #[case::ellipsis(Some("C, ..., A"), "C, Z, B, A, x::C, x::Z, x::B, x::A")]
+    fn test_qualified_last_preserves_unspecified_order_within_each_group(
+        #[case] order: Option<&str>,
+        #[case] expected: &str,
+        #[values(false, true)] already_sorted: bool,
+    ) {
         let input = "x::Z, Z, x::C, C, x::A, A, x::B, B";
-        for (order, expected) in [
-            (None, "Z, C, A, B, x::Z, x::C, x::A, x::B"),
-            (Some("C"), "C, Z, A, B, x::C, x::Z, x::A, x::B"),
-            (Some("C, ..., A"), "C, Z, B, A, x::C, x::Z, x::B, x::A"),
-        ] {
-            assert_qualified_last(input, expected, order, true);
-        }
+        assert_qualified_last(input, expected, order, true, already_sorted);
     }
 
-    #[test]
-    fn test_qualified_last_recognizes_path_forms() {
-        for path in [
-            "serde::Serialize",
-            "::serde::Serialize",
-            "serde :: Serialize",
-            "crate::Serialize",
-            "self::Serialize",
-            "super::Serialize",
-            "$crate::Serialize",
-            "foo::bar::Serialize",
-        ] {
-            assert_qualified_last(&format!("{path}, Z"), &format!("Z, {path}"), None, false);
-        }
+    #[rstest]
+    #[case::qualified("serde::Serialize")]
+    #[case::absolute("::serde::Serialize")]
+    #[case::whitespace("serde :: Serialize")]
+    #[case::crate_relative("crate::Serialize")]
+    #[case::self_relative("self::Serialize")]
+    #[case::super_relative("super::Serialize")]
+    #[case::dollar_crate("$crate::Serialize")]
+    #[case::nested("foo::bar::Serialize")]
+    fn test_qualified_last_recognizes_path_forms(
+        #[case] path: &str,
+        #[values(false, true)] already_sorted: bool,
+    ) {
+        assert_qualified_last(
+            &format!("{path}, Z"),
+            &format!("Z, {path}"),
+            None,
+            false,
+            already_sorted,
+        );
     }
 
-    #[test]
-    fn test_sort_stdin_preserves_dollar_crate_in_derive() {
+    #[rstest]
+    #[case::unsorted(false)]
+    #[case::already_sorted(true)]
+    fn test_sort_stdin_preserves_dollar_crate_in_derive(#[case] already_sorted: bool) {
         let input = "#[derive($crate::__reexports::serde::Deserialize, Debug, $crate::__reexports::candid::CandidType)]\n";
         let expected = "#[derive($crate::__reexports::candid::CandidType, Debug, $crate::__reexports::serde::Deserialize)]\n";
 
-        for source in [input, expected] {
-            let (_, new_lines) = sort_stdin(source, &build_order_map(None), false, false).unwrap();
-            assert_eq!(new_lines.concat(), expected);
-        }
+        let source = if already_sorted { expected } else { input };
+        let (_, new_lines) = sort_stdin(source, &build_order_map(None), false, false).unwrap();
+        assert_eq!(new_lines.concat(), expected);
     }
 
-    #[test]
-    fn test_sort_stdin_preserves_dollar_crate_in_cfg_attr() {
+    #[rstest]
+    #[case::unsorted(false)]
+    #[case::already_sorted(true)]
+    fn test_sort_stdin_preserves_dollar_crate_in_cfg_attr(#[case] already_sorted: bool) {
         let input = "#[cfg_attr(feature = \"wire\", derive($crate::__reexports::serde::Serialize, Debug, $crate::__reexports::serde::Deserialize))]\n";
         let expected = "#[cfg_attr(feature = \"wire\", derive(Debug, $crate::__reexports::serde::Deserialize, $crate::__reexports::serde::Serialize))]\n";
 
-        for source in [input, expected] {
-            let (_, new_lines) = sort_stdin(source, &build_order_map(None), false, false).unwrap();
-            assert_eq!(new_lines.concat(), expected);
-        }
+        let source = if already_sorted { expected } else { input };
+        let (_, new_lines) = sort_stdin(source, &build_order_map(None), false, false).unwrap();
+        assert_eq!(new_lines.concat(), expected);
+    }
 
+    #[test]
+    fn test_sort_stdin_preserves_single_dollar_crate_in_cfg_attr() {
         let single_derive =
             "#[cfg_attr(feature = \"wire\", derive($crate::__reexports::serde::Serialize))]\n";
         let (_, new_lines) =
@@ -660,20 +681,25 @@ mod tests {
         assert_eq!(actual, expected);
     }
 
-    fn assert_qualified_last(input: &str, expected: &str, order: Option<&str>, preserve: bool) {
+    fn assert_qualified_last(
+        input: &str,
+        expected: &str,
+        order: Option<&str>,
+        preserve: bool,
+        already_sorted: bool,
+    ) {
         let custom_order = order.map(crate::util::parse_order);
         let order_map = build_order_map(custom_order.as_ref());
         let input = format!("#[derive({input})]\n");
         let expected = format!("#[derive({expected})]\n");
 
-        for source in [&input, &expected] {
-            let (_, new_lines) = sort_stdin(source, &order_map, preserve, true).unwrap();
-            assert_eq!(
-                new_lines.concat(),
-                expected,
-                "order: {order:?}, preserve: {preserve}",
-            );
-        }
+        let source = if already_sorted { &expected } else { &input };
+        let (_, new_lines) = sort_stdin(source, &order_map, preserve, true).unwrap();
+        assert_eq!(
+            new_lines.concat(),
+            expected,
+            "order: {order:?}, preserve: {preserve}",
+        );
     }
 
     fn dt(s: &str, base_name: &str) -> DeriveTrait {
