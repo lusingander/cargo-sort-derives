@@ -15,16 +15,16 @@ rust-version = "1.96.0"
 exclude = ["/.github", "/docs", "/img", "tests", "fixtures"]
 
 [dependencies]
-clap = { version = "4.6.7", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 console = "0.16.6"
-grep-matcher = "0.1.9"
-grep-regex = "0.1.14"
-grep-searcher = "0.1.17"
-ignore = "0.4.34"
-regex = "1.13.1"
+grep-matcher = "0.1.10"
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
+ignore = "0.4.35"
+regex = "1.13.2"
 serde = { version = "1.0.229", features = ["derive"] }
 similar = "3.2.1"
-toml = "1.2.1"
+toml = "1.2.3"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
