@@ -49,7 +49,7 @@ qualified_last = true
 exclude = ["/src/generated/**"]
 ```
 
-`order = "Debug, Clone, Copy"` is equivalent to the array form above. Use final path segments such as `Serialize` in `order`, including for `serde::Serialize`.
+`order = "Debug, Clone, Copy"` is equivalent to the array form above. Leading and trailing whitespace around each entry is ignored in both forms. Use final path segments such as `Serialize` in `order`, including for `serde::Serialize`.
 
 See [Usage](usage.md#custom-order) for ordering rules and [Examples](examples.md) for complete configurations with input and output.
 
