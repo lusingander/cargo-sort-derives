@@ -43,7 +43,7 @@ struct SortDerivesArgs {
     #[clap(long)]
     preserve: bool,
 
-    /// Sort unspecified derive attributes alphabetically, overriding configuration
+    /// Disable --preserve
     #[clap(long, conflicts_with = "preserve")]
     no_preserve: bool,
 
@@ -51,7 +51,7 @@ struct SortDerivesArgs {
     #[clap(long)]
     qualified_last: bool,
 
-    /// Sort qualified and unqualified derives together, overriding configuration
+    /// Disable --qualified-last
     #[clap(long, conflicts_with = "qualified_last")]
     no_qualified_last: bool,
 
