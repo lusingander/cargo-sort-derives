@@ -2,7 +2,7 @@
 
 ## Installation
 
-Install with Cargo and Rust 1.88 or later:
+Install with Cargo and Rust 1.96 or later:
 
 ```sh
 cargo install --locked cargo-sort-derives
