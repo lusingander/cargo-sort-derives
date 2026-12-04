@@ -29,15 +29,7 @@ cargo sort-derives --no-user-config
 
 ## Precedence
 
-Explicit command line options take precedence over project settings, which take precedence over user defaults. Omitted settings use the built-in defaults.
-
-`--preserve` and `--qualified-last` enable their settings. `--no-preserve` and `--no-qualified-last` disable them, even when enabled in the project or user configuration:
-
-```sh
-cargo sort-derives --no-preserve --no-qualified-last
-```
-
-If neither flag in a pair is specified, the configuration value is used. Specifying both the positive and negative flag for the same setting is an error.
+Settings take precedence in this order: explicit command line options, project settings, user defaults, and built-in defaults.
 
 ## Format
 

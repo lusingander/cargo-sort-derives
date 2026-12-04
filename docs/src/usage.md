@@ -18,7 +18,7 @@ For an input of `#[derive(Debug, Clone, Copy, Default)]`:
 | `--order "Default, Clone" --preserve` | `#[derive(Default, Clone, Debug, Copy)]` |
 | `--order "Default, ..., Clone"` | `#[derive(Default, Copy, Debug, Clone)]` |
 
-`--preserve` keeps the original order of unlisted derives. Use `--no-preserve` to sort them alphabetically for a single run when `preserve = true` is set in the [configuration file](configuration.md).
+`--preserve` keeps the original order of unlisted derives.
 
 With `...`, listed derives before it go first, those after it go last, and unlisted derives go between them. Use at most one `...`. Combine it with `--preserve` to keep the original order of the unlisted derives.
 
@@ -45,8 +45,6 @@ struct UserId(u64);
 ```
 
 `--order`, `...`, and `--preserve` apply separately within each group.
-
-Use `--no-qualified-last` to sort qualified and unqualified derives together for a single run when `qualified_last = true` is set in the [configuration file](configuration.md). Custom order and preserve settings still apply.
 
 ## Conditional Derives
 
