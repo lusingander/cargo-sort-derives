@@ -48,6 +48,76 @@ fn test_order_preserve() -> Result<()> {
 }
 
 #[rstest]
+#[case::names(
+    r#"[" Debug ", "\tClone\n"]"#,
+    "#[derive(Debug, Clone, Copy, Default)]\n"
+)]
+#[case::head_ellipsis(
+    r#"[" ... ", " Debug ", "\tClone\n"]"#,
+    "#[derive(Copy, Default, Debug, Clone)]\n"
+)]
+#[case::middle_ellipsis(
+    r#"[" Debug ", "\t...\n", " Clone "]"#,
+    "#[derive(Debug, Copy, Default, Clone)]\n"
+)]
+#[case::tail_ellipsis(
+    r#"[" Debug ", " Clone ", " ... "]"#,
+    "#[derive(Debug, Clone, Copy, Default)]\n"
+)]
+fn test_config_order_array_trims_whitespace(
+    #[case] order: &str,
+    #[case] expected: &str,
+) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(
+        dir.path().join(".sort-derives.toml"),
+        format!("order = {order}\n"),
+    )?;
+
+    let assert = cargo_bin_cmd!()
+        .arg(BASE_COMMAND_NAME)
+        .args(["--stdin", "--no-user-config"])
+        .current_dir(dir.path())
+        .write_stdin("#[derive(Clone, Default, Debug, Copy)]\n")
+        .assert()
+        .success();
+
+    assert_eq!(
+        String::from_utf8(assert.get_output().stdout.clone())?,
+        expected,
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::first_padded(r#"[" ... ", "..."]"#)]
+#[case::second_padded(r#"["...", "\t...\n"]"#)]
+#[case::both_padded(r#"[" ... ", "\t...\n"]"#)]
+fn test_config_order_array_rejects_multiple_ellipses_with_whitespace(
+    #[case] order: &str,
+) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(
+        dir.path().join(".sort-derives.toml"),
+        format!("order = {order}\n"),
+    )?;
+
+    let assert = cargo_bin_cmd!()
+        .arg(BASE_COMMAND_NAME)
+        .args(["--stdin", "--no-user-config"])
+        .current_dir(dir.path())
+        .write_stdin("#[derive(Debug, Clone)]\n")
+        .assert()
+        .failure()
+        .code(1);
+
+    let stderr = String::from_utf8(assert.get_output().stderr.clone())?;
+    assert!(stderr.contains("Only one '...' is allowed in the custom order"));
+    assert!(assert.get_output().stdout.is_empty());
+    Ok(())
+}
+
+#[rstest]
 #[case::default("", "", &[], "#[derive(Debug, Clone, Copy)]\n")]
 #[case::global_config(
     "preserve = true",

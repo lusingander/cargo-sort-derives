@@ -44,7 +44,7 @@ impl From<OrderType> for Vec<String> {
     fn from(order_type: OrderType) -> Self {
         match order_type {
             OrderType::String(s) => parse_order(&s),
-            OrderType::Array(ss) => ss,
+            OrderType::Array(ss) => ss.into_iter().map(|s| s.trim().to_string()).collect(),
         }
     }
 }
