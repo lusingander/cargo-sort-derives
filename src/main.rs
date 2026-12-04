@@ -43,9 +43,17 @@ struct SortDerivesArgs {
     #[clap(long)]
     preserve: bool,
 
+    /// Disable --preserve
+    #[clap(long, conflicts_with = "preserve")]
+    no_preserve: bool,
+
     /// Sort path-qualified derives after unqualified ones, applying --order within each group
     #[clap(long)]
     qualified_last: bool,
+
+    /// Disable --qualified-last
+    #[clap(long, conflicts_with = "qualified_last")]
+    no_qualified_last: bool,
 
     /// Check if the derive attributes are sorted
     #[clap(long)]
@@ -103,11 +111,19 @@ fn read_custom_order(
 }
 
 fn read_preserve(config: &Config, args: &SortDerivesArgs) -> bool {
-    args.preserve || config.preserve.unwrap_or(false)
+    if args.no_preserve {
+        false
+    } else {
+        args.preserve || config.preserve.unwrap_or(false)
+    }
 }
 
 fn read_qualified_last(config: &Config, args: &SortDerivesArgs) -> bool {
-    args.qualified_last || config.qualified_last.unwrap_or(false)
+    if args.no_qualified_last {
+        false
+    } else {
+        args.qualified_last || config.qualified_last.unwrap_or(false)
+    }
 }
 
 fn read_exclude(config: &Config) -> Vec<String> {

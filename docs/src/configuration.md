@@ -27,7 +27,9 @@ Use `--no-user-config` to skip user defaults:
 cargo sort-derives --no-user-config
 ```
 
-Command line options take precedence over configuration. `--preserve` and `--qualified-last` enable their settings; to disable a user default, set it to `false` in the project file and omit the flag.
+## Precedence
+
+Settings take precedence in this order: explicit command line options, project settings, user defaults, and built-in defaults.
 
 ## Format
 
