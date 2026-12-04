@@ -131,6 +131,8 @@ fn test_preserve_config_precedence(
 #[rstest]
 #[case::preserve_then_no_preserve(&["--preserve", "--no-preserve"])]
 #[case::no_preserve_then_preserve(&["--no-preserve", "--preserve"])]
+#[case::qualified_last_then_no_qualified_last(&["--qualified-last", "--no-qualified-last"])]
+#[case::no_qualified_last_then_qualified_last(&["--no-qualified-last", "--qualified-last"])]
 fn test_conflicting_sort_flags(#[case] args: &[&str]) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let source_path = dir.path().join("lib.rs");
@@ -240,6 +242,7 @@ fn test_qualified_last_stdin_with_order_and_preserve() -> Result<()> {
 }
 
 #[rstest]
+#[case::default("", "", &[], "#[derive(Clone, derive_more::Deref, Eq)]\n")]
 #[case::global_config(
     "qualified_last = true",
     "",
@@ -263,6 +266,24 @@ fn test_qualified_last_stdin_with_order_and_preserve() -> Result<()> {
     "qualified_last = false",
     &["--qualified-last"],
     "#[derive(Clone, Eq, derive_more::Deref)]\n",
+)]
+#[case::no_qualified_last_overrides_global(
+    "qualified_last = true",
+    "",
+    &["--no-qualified-last"],
+    "#[derive(Clone, derive_more::Deref, Eq)]\n",
+)]
+#[case::no_qualified_last_overrides_explicit_config(
+    "qualified_last = true",
+    "qualified_last = true",
+    &["--config", ".sort-derives.toml", "--no-qualified-last"],
+    "#[derive(Clone, derive_more::Deref, Eq)]\n",
+)]
+#[case::no_qualified_last_without_config(
+    "",
+    "",
+    &["--no-qualified-last"],
+    "#[derive(Clone, derive_more::Deref, Eq)]\n",
 )]
 #[case::no_user_config_skips_global(
     "qualified_last = true",
@@ -300,6 +321,65 @@ fn test_qualified_last_config_precedence(
         expected,
         "global: {global_config:?}, project: {project_config:?}, args: {args:?}",
     );
+    Ok(())
+}
+
+#[rstest]
+#[case::disable_preserve(
+    &["--no-preserve"],
+    "#[derive(Debug, Clone, Eq, derive_more::Deref, serde::Serialize)]",
+)]
+#[case::disable_qualified_last(
+    &["--no-qualified-last"],
+    "#[derive(Debug, serde::Serialize, Eq, derive_more::Deref, Clone)]",
+)]
+#[case::disable_both(
+    &["--no-preserve", "--no-qualified-last"],
+    "#[derive(Debug, Clone, derive_more::Deref, Eq, serde::Serialize)]",
+)]
+fn test_boolean_cli_overrides_file_and_check(
+    #[case] args: &[&str],
+    #[case] expected: &str,
+) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source_path = dir.path().join("lib.rs");
+    let source =
+        "#[derive(serde::Serialize, Eq, derive_more::Deref, Debug, Clone)]\nstruct Example;\n";
+    std::fs::write(&source_path, source)?;
+    std::fs::write(
+        dir.path().join(".sort-derives.toml"),
+        "order = 'Debug'\npreserve = true\nqualified_last = true\n",
+    )?;
+
+    let assert = cargo_bin_cmd!()
+        .arg(BASE_COMMAND_NAME)
+        .args(args)
+        .args([
+            "--path",
+            "lib.rs",
+            "--check",
+            "--color",
+            "never",
+            "--no-user-config",
+        ])
+        .current_dir(dir.path())
+        .assert()
+        .failure()
+        .code(1);
+
+    let stdout = String::from_utf8(assert.get_output().stdout.clone())?;
+    assert!(stdout.contains(&format!("+ {expected}")));
+    assert_eq!(std::fs::read_to_string(&source_path)?, source);
+
+    execute(args, dir.path())?;
+    assert_eq!(
+        std::fs::read_to_string(&source_path)?,
+        format!("{expected}\nstruct Example;\n"),
+    );
+
+    let mut check_args = args.to_vec();
+    check_args.push("--check");
+    execute(&check_args, dir.path())?;
     Ok(())
 }
 

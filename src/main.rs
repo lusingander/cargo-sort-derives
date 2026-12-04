@@ -51,6 +51,10 @@ struct SortDerivesArgs {
     #[clap(long)]
     qualified_last: bool,
 
+    /// Sort qualified and unqualified derives together, overriding configuration
+    #[clap(long, conflicts_with = "qualified_last")]
+    no_qualified_last: bool,
+
     /// Check if the derive attributes are sorted
     #[clap(long)]
     check: bool,
@@ -115,7 +119,11 @@ fn read_preserve(config: &Config, args: &SortDerivesArgs) -> bool {
 }
 
 fn read_qualified_last(config: &Config, args: &SortDerivesArgs) -> bool {
-    args.qualified_last || config.qualified_last.unwrap_or(false)
+    if args.no_qualified_last {
+        false
+    } else {
+        args.qualified_last || config.qualified_last.unwrap_or(false)
+    }
 }
 
 fn read_exclude(config: &Config) -> Vec<String> {
