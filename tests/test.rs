@@ -47,6 +47,114 @@ fn test_order_preserve() -> Result<()> {
     compare(dir, "order_preserve")
 }
 
+#[rstest]
+#[case::default("", "", &[], "#[derive(Debug, Clone, Copy)]\n")]
+#[case::global_config(
+    "preserve = true",
+    "",
+    &[],
+    "#[derive(Debug, Copy, Clone)]\n",
+)]
+#[case::project_overrides_global(
+    "preserve = true",
+    "preserve = false",
+    &[],
+    "#[derive(Debug, Clone, Copy)]\n",
+)]
+#[case::explicit_config_overrides_global(
+    "preserve = false",
+    "preserve = true",
+    &["--config", ".sort-derives.toml"],
+    "#[derive(Debug, Copy, Clone)]\n",
+)]
+#[case::cli_overrides_project(
+    "preserve = true",
+    "preserve = false",
+    &["--preserve"],
+    "#[derive(Debug, Copy, Clone)]\n",
+)]
+#[case::no_preserve_overrides_global(
+    "preserve = true",
+    "",
+    &["--no-preserve"],
+    "#[derive(Debug, Clone, Copy)]\n",
+)]
+#[case::no_preserve_overrides_explicit_config(
+    "preserve = true",
+    "preserve = true",
+    &["--config", ".sort-derives.toml", "--no-preserve"],
+    "#[derive(Debug, Clone, Copy)]\n",
+)]
+#[case::no_preserve_without_config(
+    "",
+    "",
+    &["--no-preserve"],
+    "#[derive(Debug, Clone, Copy)]\n",
+)]
+#[case::no_user_config_skips_global(
+    "preserve = true",
+    "",
+    &["--no-user-config"],
+    "#[derive(Debug, Clone, Copy)]\n",
+)]
+fn test_preserve_config_precedence(
+    #[case] global_config: &str,
+    #[case] project_config: &str,
+    #[case] args: &[&str],
+    #[case] expected: &str,
+) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let config_home = tempfile::tempdir()?;
+    std::fs::write(
+        config_home.path().join("cargo-sort-derives.toml"),
+        global_config,
+    )?;
+    std::fs::write(dir.path().join(".sort-derives.toml"), project_config)?;
+
+    let assert = cargo_bin_cmd!()
+        .arg(BASE_COMMAND_NAME)
+        .args(["--stdin", "--order", "Debug"])
+        .args(args)
+        .current_dir(dir.path())
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .write_stdin("#[derive(Copy, Clone, Debug)]\n")
+        .assert()
+        .success();
+
+    assert_eq!(
+        String::from_utf8(assert.get_output().stdout.clone())?,
+        expected,
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::preserve_then_no_preserve(&["--preserve", "--no-preserve"])]
+#[case::no_preserve_then_preserve(&["--no-preserve", "--preserve"])]
+fn test_conflicting_sort_flags(#[case] args: &[&str]) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source_path = dir.path().join("lib.rs");
+    let source = "#[derive(Debug, Clone)]\nstruct Example;\n";
+    std::fs::write(&source_path, source)?;
+
+    let assert = cargo_bin_cmd!()
+        .arg(BASE_COMMAND_NAME)
+        .args(args)
+        .arg("--no-user-config")
+        .current_dir(dir.path())
+        .assert()
+        .failure()
+        .code(2);
+
+    let stderr = String::from_utf8(assert.get_output().stderr.clone())?;
+    assert!(stderr.contains("cannot be used with"));
+    for arg in args {
+        assert!(stderr.contains(arg));
+    }
+    assert_eq!(std::fs::read_to_string(source_path)?, source);
+    Ok(())
+}
+
 #[test]
 fn test_qualified_last_file_and_check() -> Result<()> {
     let dir = tempfile::tempdir()?;

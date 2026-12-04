@@ -43,6 +43,10 @@ struct SortDerivesArgs {
     #[clap(long)]
     preserve: bool,
 
+    /// Sort unspecified derive attributes alphabetically, overriding configuration
+    #[clap(long, conflicts_with = "preserve")]
+    no_preserve: bool,
+
     /// Sort path-qualified derives after unqualified ones, applying --order within each group
     #[clap(long)]
     qualified_last: bool,
@@ -103,7 +107,11 @@ fn read_custom_order(
 }
 
 fn read_preserve(config: &Config, args: &SortDerivesArgs) -> bool {
-    args.preserve || config.preserve.unwrap_or(false)
+    if args.no_preserve {
+        false
+    } else {
+        args.preserve || config.preserve.unwrap_or(false)
+    }
 }
 
 fn read_qualified_last(config: &Config, args: &SortDerivesArgs) -> bool {
