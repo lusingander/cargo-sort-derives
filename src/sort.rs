@@ -15,6 +15,102 @@ const CFG_ATTR_PATTERN: &str = r"#\[cfg_attr\((.+),\s*derive\(\s*([^\)]+?)\s*\)\
 static DERIVE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(DERIVE_PATTERN).unwrap());
 static CFG_ATTR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(CFG_ATTR_PATTERN).unwrap());
 
+static MULTILINE_DERIVE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)#\[derive\(([^\)]+)\)\]").unwrap());
+static MULTILINE_CFG_ATTR_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)#\[cfg_attr\((.+?),\s*derive\(([^\)]+)\),?\s*\)\]").unwrap());
+
+fn is_multiline_attr_start(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    (trimmed.starts_with("#[derive(") || trimmed.starts_with("#[cfg_attr("))
+        && !trimmed.contains(")]")
+}
+
+fn find_attr_end(lines: &[String], start: usize) -> Option<usize> {
+    let mut paren_depth: i32 = 0;
+    let mut saw_open = false;
+    for (idx, line) in lines.iter().enumerate().skip(start) {
+        for ch in line.chars() {
+            match ch {
+                '(' => {
+                    paren_depth += 1;
+                    saw_open = true;
+                }
+                ')' => {
+                    paren_depth -= 1;
+                    if saw_open && paren_depth == 0 {
+                        return Some(idx);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn sort_multiline_block(
+    block: &str,
+    order_map: &HashMap<String, usize>,
+    preserve: bool,
+    qualified_last: bool,
+) -> Option<String> {
+    // Avoid corrupting attributes that contain comments.
+    if block.contains("//") || block.contains("/*") {
+        return None;
+    }
+
+    let derives_match = if let Some(caps) = MULTILINE_DERIVE_RE.captures(block) {
+        caps.get(1)
+    } else if let Some(caps) = MULTILINE_CFG_ATTR_RE.captures(block) {
+        caps.get(2)
+    } else {
+        None
+    }?;
+
+    let inner = derives_match.as_str();
+    let mut spans: Vec<(usize, usize, DeriveTrait)> = Vec::new();
+    let mut offset = 0;
+    for part in inner.split(',') {
+        let trimmed = part.trim();
+        if !trimmed.is_empty() {
+            let leading_ws = part.len() - part.trim_start().len();
+            let start = derives_match.start() + offset + leading_ws;
+            let end = start + trimmed.len();
+            let base_name = trimmed.split(':').next_back().unwrap_or(trimmed).trim();
+            spans.push((
+                start,
+                end,
+                DeriveTrait {
+                    s: trimmed.into(),
+                    base_name: base_name.into(),
+                },
+            ));
+        }
+        offset += part.len() + 1;
+    }
+
+    if spans.len() <= 1 {
+        return None;
+    }
+
+    let derives: Vec<DeriveTrait> = spans.iter().map(|(_, _, d)| d.clone()).collect();
+    let sorted = sort_derive_traits(&derives, order_map, preserve, qualified_last);
+    if sorted == derives {
+        return None;
+    }
+
+    let mut out = String::with_capacity(block.len());
+    let mut cursor = 0;
+    for ((start, end, _), replacement) in spans.iter().zip(sorted.iter()) {
+        out.push_str(&block[cursor..*start]);
+        out.push_str(&replacement.s);
+        cursor = *end;
+    }
+    out.push_str(&block[cursor..]);
+    Some(out)
+}
+
 const DISABLE_NEXT_LINE: &str = "sort-derives-disable-next-line";
 const DISABLE_START: &str = "sort-derives-disable-start";
 const DISABLE_END: &str = "sort-derives-disable-end";
@@ -63,22 +159,46 @@ fn sort_reader<R: BufRead>(
     let mut disable_next_line = false;
     let mut disable_range = false;
 
-    for (i, line) in reader.lines_with_terminator().enumerate() {
-        let n = i + 1;
-        let line = line?;
+    let lines: Vec<String> = reader
+        .lines_with_terminator()
+        .collect::<Result<Vec<_>, _>>()?;
 
+    let mut i = 0;
+    while i < lines.len() {
+        let n = i + 1;
+        let line = &lines[i];
         let should_sort = line_numbers.is_none_or(|line_numbers| line_numbers.contains(&n));
-        let new_line = if !disable_next_line && !disable_range && should_sort {
-            if let Some(derives) = parse_derive_traits(&line) {
+
+        if !disable_next_line && !disable_range && should_sort {
+            if let Some(derives) = parse_derive_traits(line) {
                 let sorted_derives =
                     sort_derive_traits(&derives, order_map, preserve, qualified_last);
-                replace_line(&line, &sorted_derives)
-            } else {
-                line.clone()
+                let new_line = replace_line(line, &sorted_derives);
+                old_lines.push(line.clone());
+                new_lines.push(new_line);
+                disable_next_line = false;
+                i += 1;
+                continue;
             }
-        } else {
-            line.clone()
-        };
+
+            if is_multiline_attr_start(line)
+                && let Some(end_idx) = find_attr_end(&lines, i)
+            {
+                let block = lines[i..=end_idx].concat();
+                if let Some(sorted_block) =
+                    sort_multiline_block(&block, order_map, preserve, qualified_last)
+                {
+                    let sorted_block_lines: Vec<String> = std::io::Cursor::new(sorted_block)
+                        .lines_with_terminator()
+                        .collect::<Result<Vec<_>, _>>()?;
+                    old_lines.extend_from_slice(&lines[i..=end_idx]);
+                    new_lines.extend(sorted_block_lines);
+                    disable_next_line = false;
+                    i = end_idx + 1;
+                    continue;
+                }
+            }
+        }
 
         disable_next_line = false;
         if line.contains(DISABLE_NEXT_LINE) {
@@ -92,8 +212,9 @@ fn sort_reader<R: BufRead>(
             disable_range = false;
         }
 
-        old_lines.push(line);
-        new_lines.push(new_line);
+        old_lines.push(line.clone());
+        new_lines.push(line.clone());
+        i += 1;
     }
 
     Ok((old_lines, new_lines))
@@ -707,6 +828,64 @@ mod tests {
             s: s.into(),
             base_name: base_name.into(),
         }
+    }
+
+    #[test]
+    fn test_sort_multiline_derive() {
+        let input = r#"#[derive(
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Clone,
+    Copy,
+    Debug,
+)]
+struct MyStruct;
+"#;
+        let expected = r#"#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+struct MyStruct;
+"#;
+        let order_map = build_order_map(None);
+        let (_, new_lines) = sort_stdin(input, &order_map, false, false).unwrap();
+        assert_eq!(new_lines.concat(), expected);
+    }
+
+    #[test]
+    fn test_sort_multiline_cfg_attr_derive() {
+        let input = r#"#[cfg_attr(
+    feature = "serde",
+    derive(
+        Serialize,
+        Deserialize,
+        Debug,
+    )
+)]
+struct MyStruct;
+"#;
+        let expected = r#"#[cfg_attr(
+    feature = "serde",
+    derive(
+        Debug,
+        Deserialize,
+        Serialize,
+    )
+)]
+struct MyStruct;
+"#;
+        let order_map = build_order_map(None);
+        let (_, new_lines) = sort_stdin(input, &order_map, false, false).unwrap();
+        assert_eq!(new_lines.concat(), expected);
     }
 }
 // sort-derives-disable-end
